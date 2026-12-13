@@ -1,0 +1,6 @@
+[
+  { "name": "1-cover.png", "query": "shot=cover&seed=5" },
+  { "name": "2-hillside.png", "query": "shot=start&seed=5" },
+  { "name": "3-front.png", "query": "shot=front&seed=3" },
+  { "name": "4-report.png", "query": "shot=report&seed=1" }
+]

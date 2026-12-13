@@ -1,0 +1,6 @@
+# The competition kit and its archive are build tools, not part of the entry.
+best-turn-based-tactics-game-20261213-1600-kit/
+kit.tar.gz
+# Headless Chrome profiles made by tools/render-shots.mjs
+.chrome-*/
+node_modules/
