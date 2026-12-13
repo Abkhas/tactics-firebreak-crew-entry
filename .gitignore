@@ -4,3 +4,5 @@ kit.tar.gz
 # Headless Chrome profiles made by tools/render-shots.mjs
 .chrome-*/
 node_modules/
+out/
+transcripts.tar.gz
