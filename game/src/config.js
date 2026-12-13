@@ -2,6 +2,9 @@
 // and the ledger can only ever quote what the simulation actually did.
 export const BOARD = { cols: 15, rows: 11, size: 26, rounds: 14, width: 1280, height: 800 };
 
+// The hillside climbs toward the ridge at the top row: one terrace a row.
+export const SLOPE = { metresPerRow: 2 };
+
 export const TERRAIN = {
   grass: { label: 'Grass', fill: '#5d7a43', edge: '#4a6335', fuel: 2, burn: 1, moisture: 0 },
   brush: { label: 'Brush', fill: '#48622f', edge: '#374d24', fuel: 3, burn: 2, moisture: 0 },

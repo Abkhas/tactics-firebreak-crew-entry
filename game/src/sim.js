@@ -68,7 +68,9 @@ export function tryMove(state, unitId, c, r) {
 
 export function tryAction(state, unitId, action, c, r) {
   const unit = unitById(state, unitId);
-  if (!unit || !unit.alive || state.phase !== 'crew' || unit.acted) return { ok: false };
+  if (!unit || !unit.alive) return { ok: false, why: 'No crew member there' };
+  if (state.phase !== 'crew') return { ok: false, why: 'The front is moving' };
+  if (unit.acted) return { ok: false, why: 'Already acted this round' };
   const result = applyAction(state, unit, action, c, r);
   if (result.ok) {
     unit.acted = true;

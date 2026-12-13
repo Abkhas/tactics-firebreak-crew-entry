@@ -1,6 +1,6 @@
 // Rendering: draws the hillside, the fire front, the crew and the whole HUD on
 // one canvas. Every number it prints comes from the simulation's own state.
-import { BOARD, COLORS, CREW, TERRAIN } from './config.js';
+import { BOARD, COLORS, CREW, TERRAIN, WIND } from './config.js';
 import { centre, hexPolygon, key } from './grid.js';
 import { frontPreview, hexThreat } from './preview.js';
 import { moveRange, actionTargets } from './abilities.js';
@@ -15,6 +15,26 @@ const SIDE = { x: 740, y: 92, w: 518 };
 
 const FONT = '"Segoe UI", system-ui, sans-serif';
 const MONO = '"Cascadia Mono", Consolas, monospace';
+
+// ---- colour and detail helpers ---------------------------------------------
+
+function rgbOf(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+// Lighten (t > 0) or darken (t < 0) a #rrggbb colour.
+function shade(hex, t) {
+  const [r, g, b] = rgbOf(hex);
+  const f = (v) => Math.round(t >= 0 ? v + (255 - v) * t : v * (1 + t));
+  return `rgb(${f(r)},${f(g)},${f(b)})`;
+}
+
+// Stable per-hex jitter: a hex draws its tufts in the same spot every frame.
+function jitter(c, r, n) {
+  const v = Math.sin(c * 127.1 + r * 311.7 + n * 74.7) * 43758.5453;
+  return v - Math.floor(v);
+}
 
 function hexAt(state, c, r) {
   return centre(c, r);
@@ -84,13 +104,107 @@ function bar(ctx, x, y, w, h, frac, color, back = '#26312a') {
 
 // ---- board -----------------------------------------------------------------
 
-function drawHexBase(ctx, x, y, terrain) {
-  hexPolygon(ctx, x, y, BOARD.size - 0.5);
-  ctx.fillStyle = terrain.fill;
+function drawHexBase(ctx, x, y, terrain, type, c, r) {
+  const s = BOARD.size - 0.5;
+  hexPolygon(ctx, x, y, s);
+  // Light from the ridge: each hex is brighter at its top edge, darker at its foot.
+  const g = ctx.createLinearGradient(x, y - s, x, y + s);
+  g.addColorStop(0, shade(terrain.fill, 0.1));
+  g.addColorStop(0.55, terrain.fill);
+  g.addColorStop(1, shade(terrain.fill, -0.16));
+  ctx.fillStyle = g;
   ctx.fill();
   ctx.strokeStyle = terrain.edge;
   ctx.lineWidth = 1;
   ctx.stroke();
+  drawTerrainDetail(ctx, x, y, type, c, r);
+}
+
+function drawConifer(ctx, x, y, s, color) {
+  ctx.fillStyle = color;
+  for (let i = 0; i < 2; i++) {
+    const w = s * (1 - i * 0.3);
+    const yy = y - i * s * 0.7;
+    ctx.beginPath();
+    ctx.moveTo(x, yy - s * 1.1);
+    ctx.lineTo(x + w, yy);
+    ctx.lineTo(x - w, yy);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.fillStyle = 'rgba(20,16,10,0.5)';
+  ctx.fillRect(x - 0.8, y, 1.6, 3);
+}
+
+// Terrain read at a glance: timber, brush, grass, rock, creek, road and ridge
+// each carry their own mark, so the board is legible without a legend.
+function drawTerrainDetail(ctx, x, y, type, c, r) {
+  if (type === 'timber') {
+    for (let i = 0; i < 2; i++) {
+      const ox = (jitter(c, r, i) - 0.5) * 20;
+      const oy = (jitter(c, r, i + 5) - 0.5) * 12 + 4;
+      drawConifer(ctx, x + ox, y + oy, 6 + 2 * jitter(c, r, i + 9), 'rgba(16,28,14,0.55)');
+    }
+  } else if (type === 'brush') {
+    for (let i = 0; i < 3; i++) {
+      const ox = (jitter(c, r, i) - 0.5) * 22;
+      const oy = (jitter(c, r, i + 4) - 0.5) * 14 + 3;
+      ctx.fillStyle = 'rgba(20,32,14,0.5)';
+      ctx.beginPath();
+      ctx.arc(x + ox, y + oy, 2.2 + jitter(c, r, i + 7) * 1.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (type === 'grass') {
+    ctx.strokeStyle = 'rgba(22,36,14,0.45)';
+    ctx.lineWidth = 1;
+    for (let i = 0; i < 3; i++) {
+      const ox = (jitter(c, r, i) - 0.5) * 24;
+      const oy = (jitter(c, r, i + 3) - 0.5) * 16 + 4;
+      ctx.beginPath();
+      ctx.moveTo(x + ox, y + oy);
+      ctx.lineTo(x + ox - 2, y + oy - 4);
+      ctx.moveTo(x + ox, y + oy);
+      ctx.lineTo(x + ox + 2, y + oy - 4);
+      ctx.stroke();
+    }
+  } else if (type === 'rock') {
+    ctx.strokeStyle = 'rgba(30,30,26,0.5)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(x - 12, y + 4);
+    ctx.lineTo(x - 2, y - 6);
+    ctx.lineTo(x + 9, y + 2);
+    ctx.moveTo(x - 2, y - 6);
+    ctx.lineTo(x + 2, y + 7);
+    ctx.stroke();
+  } else if (type === 'creek') {
+    ctx.strokeStyle = 'rgba(170,220,245,0.4)';
+    ctx.lineWidth = 1.2;
+    for (let i = 0; i < 2; i++) {
+      const oy = -4 + i * 8;
+      ctx.beginPath();
+      ctx.moveTo(x - 13, y + oy);
+      ctx.quadraticCurveTo(x - 5, y + oy - 3, x, y + oy);
+      ctx.quadraticCurveTo(x + 6, y + oy + 3, x + 13, y + oy);
+      ctx.stroke();
+    }
+  } else if (type === 'road') {
+    ctx.fillStyle = 'rgba(40,32,20,0.4)';
+    for (let i = 0; i < 4; i++) {
+      const ox = (jitter(c, r, i) - 0.5) * 26;
+      const oy = (jitter(c, r, i + 6) - 0.5) * 10;
+      ctx.beginPath();
+      ctx.arc(x + ox, y + oy + 4, 1.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (type === 'ridge') {
+    ctx.strokeStyle = 'rgba(255,250,220,0.22)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x - 14, y - 2);
+    ctx.quadraticCurveTo(x, y - 7, x + 14, y - 2);
+    ctx.stroke();
+  }
 }
 
 function drawWet(ctx, x, y) {
@@ -183,8 +297,24 @@ function drawCabin(ctx, x, y, burned) {
   ctx.fillRect(x - 2.5, y + 1, 5, 6);
 }
 
-function drawCrew(ctx, x, y, unit, selected) {
-  const size = 9;
+function drawCrew(ctx, x, y, unit, selected, done) {
+  const size = 11;
+  ctx.save();
+  if (done) ctx.globalAlpha = 0.55;
+
+  // Ground shadow keeps the token off the board.
+  ctx.beginPath();
+  ctx.ellipse(x, y + size + 2, size * 0.7, 2.8, 0, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  ctx.fill();
+
+  // Class ring: the unit's colour, white when selected.
+  ctx.beginPath();
+  ctx.arc(x, y, size + 3.5, 0, Math.PI * 2);
+  ctx.strokeStyle = selected ? '#ffffff' : `${unit.color}99`;
+  ctx.lineWidth = selected ? 2.5 : 1.5;
+  ctx.stroke();
+
   ctx.beginPath();
   if (unit.shape === 'diamond') {
     ctx.moveTo(x, y - size);
@@ -210,8 +340,8 @@ function drawCrew(ctx, x, y, unit, selected) {
   ctx.closePath();
   ctx.fillStyle = unit.color;
   ctx.fill();
-  ctx.strokeStyle = selected ? '#ffffff' : '#0f1a24';
-  ctx.lineWidth = selected ? 2.5 : 1.5;
+  ctx.strokeStyle = '#0f1a24';
+  ctx.lineWidth = 1.5;
   ctx.stroke();
   label(ctx, unit.name[0], x, y + 1, { color: '#0b1520', size: 10, weight: 800, align: 'center', baseline: 'middle' });
 
@@ -219,8 +349,9 @@ function drawCrew(ctx, x, y, unit, selected) {
   const pips = unit.maxHp;
   for (let i = 0; i < pips; i++) {
     ctx.fillStyle = i < unit.hp ? COLORS.good : '#3d2a2a';
-    ctx.fillRect(x - pips * 1.5 + i * 3, y + size + 4, 2, 3);
+    ctx.fillRect(x - pips * 1.5 + i * 3, y + size + 5, 2, 3);
   }
+  ctx.restore();
 }
 
 function drawBoard(ctx, state, ui, time) {
@@ -231,8 +362,9 @@ function drawBoard(ctx, state, ui, time) {
     for (let c = 0; c < state.cols; c++) {
       const p = px(state, c, r);
       const k = key(c, r);
-      const terrain = TERRAIN[state.terrain[k]];
-      drawHexBase(ctx, p.x, p.y, terrain);
+      const type = state.terrain[k];
+      const terrain = TERRAIN[type];
+      drawHexBase(ctx, p.x, p.y, terrain, type, c, r);
 
       if (state.burned.has(k)) drawBurned(ctx, p.x, p.y);
       if (ui.moveHexes?.has(k)) {
@@ -273,7 +405,7 @@ function drawBoard(ctx, state, ui, time) {
   for (const u of state.crew) {
     if (!u.alive) continue;
     const p = px(state, u.c, u.r);
-    drawCrew(ctx, p.x, p.y, u, ui.selected === u.id);
+    drawCrew(ctx, p.x, p.y, u, ui.selected === u.id, u.acted && u.moveLeft === 0);
   }
 
   // Hover cursor
@@ -284,6 +416,7 @@ function drawBoard(ctx, state, ui, time) {
     ctx.lineWidth = 2;
     ctx.stroke();
   }
+
 }
 
 // ---- HUD -------------------------------------------------------------------
@@ -310,11 +443,38 @@ function drawHeader(ctx, state) {
   for (const [k, v] of stats) {
     label(ctx, k, x, 32, { color: COLORS.faint, size: 10, weight: 700 });
     label(ctx, v, x, 54, { color: k === 'FRONT' ? '#ffb03a' : COLORS.text, size: 17, weight: 700, mono: true });
-    x += Math.max(86, ctx.measureText(k).width + 70);
+    let advance = Math.max(86, ctx.measureText(k).width + 70);
+    if (k === 'WIND') {
+      drawWindArrow(ctx, x + ctx.measureText(v).width + 12, 48, state.wind.dir);
+      advance += 24;
+    }
+    x += advance;
   }
 }
 
-function drawRibbon(ctx, state, ui) {
+// A compass arrow pointing the way the wind blows, beside the wind figure.
+function drawWindArrow(ctx, x, y, dir) {
+  const v = WIND.vectors[dir];
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(Math.atan2(v[1], v[0]));
+  ctx.strokeStyle = '#8fd0ff';
+  ctx.fillStyle = '#8fd0ff';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(-8, 0);
+  ctx.lineTo(6, 0);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(11, 0);
+  ctx.lineTo(4, -4.5);
+  ctx.lineTo(4, 4.5);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawRibbon(ctx, state, ui, regions) {
   const y = SIDE.y;
   panel(ctx, SIDE.x, y, SIDE.w, 96);
   label(ctx, 'TURN ORDER', SIDE.x + 14, y + 22, { color: COLORS.faint, size: 10, weight: 800 });
@@ -325,12 +485,15 @@ function drawRibbon(ctx, state, ui) {
   for (const item of order) {
     const w = item.kind === 'fire' ? 96 : 84;
     const done = item.kind === 'unit' && state.crew.find((u) => u.id === item.id)?.acted && state.crew.find((u) => u.id === item.id)?.moveLeft === 0;
-    ctx.fillStyle = item.kind === 'fire' ? 'rgba(255,122,30,0.16)' : done ? '#1b241d' : '#243026';
+    const id = item.kind === 'fire' ? 'front' : `unit:${item.id}`;
+    regions.push({ id, x, y: y + 34, w, h: 50 });
+    const hot = ui.hotHover === id;
+    ctx.fillStyle = hot ? '#33423a' : item.kind === 'fire' ? 'rgba(255,122,30,0.16)' : done ? '#1b241d' : '#243026';
     ctx.beginPath();
     ctx.roundRect(x, y + 34, w, 50, 6);
     ctx.fill();
-    ctx.strokeStyle = ui.selected === item.id ? '#ffffff' : done ? '#2a342c' : item.color;
-    ctx.lineWidth = ui.selected === item.id ? 2 : 1;
+    ctx.strokeStyle = hot || ui.selected === item.id ? '#ffffff' : done ? '#2a342c' : item.color;
+    ctx.lineWidth = hot || ui.selected === item.id ? 2 : 1;
     ctx.stroke();
     ctx.fillStyle = done ? '#5b675e' : item.color;
     ctx.beginPath();
@@ -420,7 +583,7 @@ function drawFrontPanel(ctx, state, ui) {
   }
 }
 
-function drawControls(ctx, state) {
+function drawControls(ctx, state, ui, regions) {
   const y = 654;
   panel(ctx, SIDE.x, y, SIDE.w, 138, { fill: '#161f18' });
   label(ctx, 'CONTROLS', SIDE.x + 14, y + 22, { color: COLORS.faint, size: 10, weight: 800 });
@@ -439,11 +602,13 @@ function drawControls(ctx, state) {
   // End round button
   const bx = SIDE.x + 300;
   const by = y + 92;
-  ctx.fillStyle = '#7a3d14';
+  regions.push({ id: 'endRound', x: bx, y: by, w: 200, h: 34 });
+  const hot = ui.hotHover === 'endRound';
+  ctx.fillStyle = hot ? '#95501c' : '#7a3d14';
   ctx.beginPath();
   ctx.roundRect(bx, by, 200, 34, 7);
   ctx.fill();
-  ctx.strokeStyle = '#ff9b2e';
+  ctx.strokeStyle = hot ? '#ffd08a' : '#ff9b2e';
   ctx.stroke();
   label(ctx, 'END ROUND  ▶', bx + 100, by + 22, { color: '#ffe0b8', size: 13, weight: 800, align: 'center' });
 }
@@ -525,6 +690,23 @@ export function buildView(state, ui, time) {
   return { state, ui, moveHexes, targets, showThreat: ui.showThreat, selected: ui.selected, hover: ui.hover, preview: ui.preview };
 }
 
+// A short line after an order: what landed, or why nothing did.
+function drawToast(ctx, ui, time) {
+  const toast = ui.toast;
+  if (!toast) return;
+  const fade = Math.max(0, Math.min(1, (toast.until - time) / 500));
+  if (fade <= 0) return;
+  ctx.save();
+  ctx.globalAlpha = fade;
+  ctx.font = `700 12px ${FONT}`;
+  const w = ctx.measureText(toast.text).width + 28;
+  const x = ORIGIN.x + 349 - w / 2;
+  const y = ORIGIN.y + 6;
+  panel(ctx, x, y, w, 26, { fill: 'rgba(14,20,15,0.92)', edge: toast.color ?? '#3d4d3f', radius: 13 });
+  label(ctx, toast.text, x + 14, y + 17, { color: toast.color ?? COLORS.text, size: 12, weight: 700 });
+  ctx.restore();
+}
+
 export function drawGame(ctx, view, time) {
   const { state, ui } = view;
   ctx.clearRect(0, 0, BOARD.width, BOARD.height);
@@ -533,13 +715,17 @@ export function drawGame(ctx, view, time) {
 
   drawBoard(ctx, state, view, time);
   drawHeader(ctx, state);
-  drawRibbon(ctx, state, ui);
+  const regions = [];
+  drawRibbon(ctx, state, ui, regions);
   drawUnitCard(ctx, state, ui);
   drawPreview(ctx, state, ui, view.preview);
   drawFrontPanel(ctx, state, ui);
-  drawControls(ctx, state);
+  drawControls(ctx, state, ui, regions);
   drawLedger(ctx, state);
   drawOverlay(ctx, state);
+  drawToast(ctx, ui, time);
+  // Hit regions are rebuilt every frame, so the pointer always matches what is drawn.
+  ui.regions = regions;
 }
 
 export { wrapText, ORIGIN };

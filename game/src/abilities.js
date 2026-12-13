@@ -67,27 +67,34 @@ export function actionTargets(state, unit) {
   return out;
 }
 
-export function targetValid(state, unit, action, c, r) {
-  if (!inBounds(c, r)) return false;
-  if (action === 'readWind') return true;
-  const d = distance({ c, r }, unit);
+// Why the order has no effect here, in the player's words; null when it does.
+export function invalidReason(state, unit, action, c, r) {
+  if (!inBounds(c, r)) return 'Outside the hillside';
+  if (action === 'readWind') return null;
   const def = CREW.find((x) => x.id === unit.id);
-  if (d > def.range) return false;
+  if (distance({ c, r }, unit) > def.range) return `Out of range (${def.range} hex${def.range === 1 ? '' : 'es'})`;
+  const k = key(c, r);
+  const t = TERRAIN[state.terrain[k]];
   if (action === 'wet') {
-    const t = TERRAIN[state.terrain[key(c, r)]];
-    if (t.fuel <= 0 && !state.burningSet.has(key(c, r))) return false;
-    return !state.wet.has(key(c, r));
+    if (state.wet.has(k)) return 'Already wet';
+    if (t.fuel <= 0 && !state.burningSet.has(k)) return 'Nothing to wet here';
+    return null;
   }
   if (action === 'cut' || action === 'dig') {
-    const t = TERRAIN[state.terrain[key(c, r)]];
-    if (t.fuel <= 0) return false;
-    return !state.cut.has(key(c, r));
+    if (state.cut.has(k)) return 'Already cut';
+    if (t.fuel <= 0) return 'Bare ground: no fuel to cut';
+    return null;
   }
-  return false;
+  return 'No effect';
+}
+
+export function targetValid(state, unit, action, c, r) {
+  return invalidReason(state, unit, action, c, r) === null;
 }
 
 export function applyAction(state, unit, action, c, r) {
-  if (!targetValid(state, unit, action, c, r)) return { ok: false };
+  const invalid = invalidReason(state, unit, action, c, r);
+  if (invalid) return { ok: false, why: invalid };
   const def = CREW.find((d) => d.id === unit.id);
   if (action === 'readWind') {
     state.scoutBoostRound = state.round;

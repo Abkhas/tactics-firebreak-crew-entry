@@ -87,9 +87,11 @@ for (const shot of shots) {
   await send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: false }, sessionId);
   await new Promise((r) => setTimeout(r, 400));
 
-  const png = await send('Page.captureScreenshot', { format: 'png' }, sessionId);
+  // JPEG keeps a full-detail render under the screenshot size cap.
+  const jpeg = shot.name.endsWith('.jpg') || shot.name.endsWith('.jpeg');
+  const capture = await send('Page.captureScreenshot', jpeg ? { format: 'jpeg', quality: 88 } : { format: 'png' }, sessionId);
   const file = join(outDir, shot.name);
-  writeFileSync(file, Buffer.from(png.result.data, 'base64'));
+  writeFileSync(file, Buffer.from(capture.result.data, 'base64'));
   console.log(`${shot.name}: ${readFileSync(file).length} bytes`);
   await send('Target.closeTarget', { targetId });
 }

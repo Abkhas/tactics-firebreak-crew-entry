@@ -56,7 +56,8 @@ export function fromPixel(px, py) {
   const y = py - BOARD.size;
   const q = ((Math.sqrt(3) / 3) * x - y / 3) / BOARD.size;
   const r = ((2 / 3) * y) / BOARD.size;
-  const cube = cubeRound(q, r, -q - r);
+  // Axial (q, r) is cube (q, -q-r, r): the row is z, not -q-r.
+  const cube = cubeRound(q, -q - r, r);
   return { c: cube.x + (cube.z - (cube.z & 1)) / 2, r: cube.z };
 }
 
