@@ -1,6 +1,6 @@
 // Preview: the odds shown before a move is committed. A cut hex reads 0%,
 // a wet hex reads 0% for two rounds, and each front hex shows what it threatens.
-import { key } from './grid.js';
+import { beyond, key } from './grid.js';
 import { ignitionChance, threatMap } from './fire-spread.js';
 import { TERRAIN } from './config.js';
 
@@ -25,17 +25,60 @@ export function frontPreview(state) {
   return threatMap(state);
 }
 
+// The price of the fork: what the front would gain this round if the crew
+// does nothing, against what it would gain if this one order lands first.
+// Both sides are the exact sum of the ignition chances (the expectation of
+// spread attempts), so the difference is the exact expected price.
+export function pricedFork(state, unit, action, c, r) {
+  const sum = () => {
+    let s = 0;
+    for (const v of threatMap(state).values()) s += v;
+    return s;
+  };
+  const before = sum();
+  let after = before;
+  const k = key(c, r);
+  if (action === 'cut' || action === 'dig') {
+    const t = TERRAIN[state.terrain[k]];
+    if (t.fuel > 0) after -= threatMap(state).get(k) ?? 0;
+    const beyondHex = beyond(unit, { c, r });
+    if (action === 'dig' && beyondHex) after -= threatMap(state).get(key(beyondHex.c, beyondHex.r)) ?? 0;
+  } else if (action === 'wet') {
+    if (state.burningSet.has(k)) {
+      // Knocking a burning hex back keeps its neighbours' odds for one more round.
+      after = before;
+    } else {
+      after -= threatMap(state).get(k) ?? 0;
+    }
+  } else if (action === 'readWind') {
+    after = before;
+  }
+  after = Math.max(0, after);
+  const price = before - after;
+  return {
+    before: Math.round(before * 10) / 10,
+    after: Math.round(after * 10) / 10,
+    price: Math.round(price * 10) / 10,
+    gain: action === 'readWind' || (action === 'wet' && state.burningSet.has(k)),
+  };
+}
+
 // Text for the action preview panel: what cutting or wetting this hex changes.
 export function actionPreview(state, unit, action, c, r) {
   const k = key(c, r);
   const t = TERRAIN[state.terrain[k]];
   const before = hexThreat(state, c, r);
+  const fork = pricedFork(state, unit, action, c, r);
+  const priceLine = fork.gain
+    ? `Fork price: info only (${fork.before} expected rows)`
+    : `Fork price: ${fork.before} → ${fork.after} (${fork.price} less spread expected)`;
   if (action === 'cut' || action === 'dig') {
     return {
       title: `${t.label} at ${c},${r}`,
       lines: [
         `Fuel ${t.fuel} → 0`,
         `Ignition ${before ? before.pct + '%' : 'unreachable'} → 0%`,
+        priceLine,
         'A cut line never burns.',
       ],
     };
@@ -45,9 +88,9 @@ export function actionPreview(state, unit, action, c, r) {
     return {
       title: `${t.label} at ${c},${r}`,
       lines: burning
-        ? [`Alight: burns ${state.burning.find((b) => key(b.c, b.r) === k)?.left ?? 0} rounds`, 'Wetting cuts 1 round off it']
-        : [`Ignition ${before ? before.pct + '%' : 'unreachable'} → 0%`, 'Wet ground holds 2 rounds'],
+        ? [`Alight: burns ${state.burning.find((b) => key(b.c, b.r) === k)?.left ?? 0} rounds`, 'Wetting cuts 1 round off it', priceLine]
+        : [`Ignition ${before ? before.pct + '%' : 'unreachable'} → 0%`, 'Wet ground holds 2 rounds', priceLine],
     };
   }
-  return { title: 'Read the wind', lines: [`Now: ${state.wind.dir} ${state.wind.speed} km/h`, `Next: ${state.wind.nextDir} ${state.wind.nextSpeed} km/h`] };
+  return { title: 'Read the wind', lines: [`Now: ${state.wind.dir} ${state.wind.speed} km/h`, `Next: ${state.wind.nextDir} ${state.wind.nextSpeed} km/h`, priceLine] };
 }

@@ -5,7 +5,7 @@ import { centre, hexPolygon, key } from './grid.js';
 import { frontPreview, hexThreat } from './preview.js';
 import { moveRange, actionTargets } from './abilities.js';
 import { initiativeOrder, roundLabel } from './turn-order.js';
-import { lastAttempts, ledgerSummary } from './ledger.js';
+import { auditSummary, lastAttempts, ledgerSummary } from './ledger.js';
 import { burnedCount, cabinsSaved, frontSize, score } from './sim.js';
 import { windLabel } from './wind.js';
 
@@ -492,6 +492,10 @@ function drawLedger(ctx, state) {
     label(ctx, `${rr.round}`, bx + 9, chartTop + chartH + 22, { color: COLORS.faint, size: 9, weight: 600, align: 'center' });
   });
   label(ctx, 'spread / held / blocked', chartX, chartTop + chartH + 38, { color: COLORS.faint, size: 10, weight: 500 });
+
+  // The exact proof: the books balance or they do not, and the line says which.
+  const proved = auditSummary(state);
+  label(ctx, proved, BOTTOM.x + 14, BOTTOM.y + BOTTOM.h - 12, { color: proved.startsWith('LEDGER PROVED') ? COLORS.good : COLORS.danger, size: 10, weight: 700, mono: true });
 }
 
 function drawOverlay(ctx, state) {
@@ -504,7 +508,8 @@ function drawOverlay(ctx, state) {
   label(ctx, `Score ${score(state)} · ${cabinsSaved(state)} of ${state.cabins.length} cabins saved · ${burnedCount(state)} hexes burned`, BOARD.width / 2, 340, {
     color: COLORS.text, size: 16, weight: 600, align: 'center',
   });
-  label(ctx, 'Press R for a new hillside', BOARD.width / 2, 380, { color: COLORS.dim, size: 14, weight: 500, align: 'center' });
+  label(ctx, auditSummary(state), BOARD.width / 2, 368, { color: auditSummary(state).startsWith('LEDGER PROVED') ? COLORS.good : COLORS.danger, size: 12, weight: 600, align: 'center', mono: true });
+  label(ctx, 'Press R for a new hillside', BOARD.width / 2, 400, { color: COLORS.dim, size: 14, weight: 500, align: 'center' });
 }
 
 export function buildView(state, ui, time) {

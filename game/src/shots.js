@@ -3,7 +3,8 @@
 import { createGame, endCrewPhase, tryAction, tryMove, score, burnedCount, frontSize, cabinsSaved } from './sim.js';
 import { CREW } from './config.js';
 import { distance, key } from './grid.js';
-import { moveRange } from './abilities.js';
+import { actionTargets, moveRange } from './abilities.js';
+import { hexThreat } from './preview.js';
 
 // A greedy crew policy: walk toward the front, then cut or wet the nearest
 // threatened ground. Used only to stage scenes; the player does this by hand.
@@ -52,17 +53,52 @@ function play(state, rounds) {
   for (let i = 0; i < rounds && !state.outcome; i++) autoRound(state);
 }
 
-function firstThreat(state) {
+// The threatened hex in the unit's range with the highest odds, if any.
+function firstThreat(state, unit) {
+  const def = CREW.find((d) => d.id === unit.id);
+  let best = null;
   for (const b of state.burning) {
     for (const n of [[0, -1], [1, 0], [0, 1], [-1, 0]]) {
       const c = b.c + n[0];
       const r = b.r + n[1];
       if (c < 0 || r < 0 || c >= state.cols || r >= state.rows) continue;
       if (state.burningSet.has(key(c, r)) || state.burned.has(key(c, r))) continue;
-      return { c, r };
+      if (distance({ c, r }, unit) > def.range) continue;
+      const t = hexThreat(state, c, r);
+      if (!t || t.pct <= 0) continue;
+      if (!best || t.pct > best.pct) best = { c, r, pct: t.pct };
     }
   }
-  return null;
+  return best;
+}
+
+// A burning hex in range, for the alight side of the wet preview.
+function burningInRange(state, unit) {
+  const def = CREW.find((d) => d.id === unit.id);
+  return state.burning.find((b) => distance(b, unit) <= def.range) ?? null;
+}
+
+// Stage an aim moment that can really show the preview: the preferred unit if a
+// threatened hex is in its range, else any unit that has one, else any target.
+function stageAim(state, ui, preferId) {
+  const order = [...state.crew.filter((u) => u.alive)].sort((a, b) => (a.id === preferId ? -1 : b.id === preferId ? 1 : 0));
+  const set = (unit, hover) => {
+    ui.selected = unit.id;
+    ui.mode = 'aim';
+    ui.hover = hover;
+  };
+  for (const unit of order) {
+    const t = firstThreat(state, unit);
+    if (t) return set(unit, t);
+  }
+  for (const unit of order) {
+    const b = burningInRange(state, unit);
+    if (b) return set(unit, { c: b.c, r: b.r });
+  }
+  const unit = order[0] ?? null;
+  ui.mode = 'aim';
+  ui.selected = unit?.id ?? null;
+  ui.hover = unit ? (actionTargets(state, unit)[0] ?? null) : null;
 }
 
 export const SCENES = {
@@ -70,10 +106,8 @@ export const SCENES = {
   start: {
     seed: 5,
     stage(state, ui) {
-      ui.selected = 'scout';
-      ui.mode = 'aim';
       ui.showThreat = true;
-      ui.hover = firstThreat(state);
+      stageAim(state, ui, 'scout');
     },
   },
   // Mid-game cover: the front leaning in the wind, cut lines and wet ground,
@@ -82,10 +116,8 @@ export const SCENES = {
     seed: 5,
     stage(state, ui) {
       play(state, 6);
-      ui.selected = 'pumper';
-      ui.mode = 'aim';
       ui.showThreat = true;
-      ui.hover = firstThreat(state);
+      stageAim(state, ui, 'pumper');
     },
   },
   // Late drama: the front close to the ridge, cabins at stake.
@@ -93,10 +125,8 @@ export const SCENES = {
     seed: 3,
     stage(state, ui) {
       play(state, 12);
-      ui.selected = 'dozer';
-      ui.mode = 'aim';
       ui.showThreat = true;
-      ui.hover = firstThreat(state);
+      stageAim(state, ui, 'dozer');
     },
   },
   // The report at the end of the game.

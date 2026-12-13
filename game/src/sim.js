@@ -30,6 +30,8 @@ export function createGame(seed = 1) {
     cabins: map.cabins.map((c) => ({ ...c, burned: false })),
     burning: map.ignitions.map((i) => ({ ...i, left: 2 })),
     burningSet: new Set(map.ignitions.map((i) => key(i.c, i.r))),
+    ignited: map.ignitions.length,
+    initialIgnitions: map.ignitions.length,
     burned: new Set(),
     wet: new Map(),
     cut: new Set(),
@@ -88,7 +90,9 @@ export function endCrewPhase(state) {
   }
 
   const attempts = fireStep(state);
-  recordRound(state.ledger, state.round, attempts, shift ? shift.to : null);
+  recordRound(state.ledger, state.round, attempts, shift ? shift.to : null, {
+    burning: state.burning.length, burned: state.burned.size, ignited: state.ignited,
+  });
 
   // Crew caught in the burn take damage.
   for (const u of state.crew) {

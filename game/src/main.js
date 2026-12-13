@@ -134,6 +134,8 @@ window.addEventListener('keydown', (e) => {
 
 function frame(now) {
   time = staticShot ? 900 : now;
+  // The preview follows the selection, the mode and the hovered hex, however they changed.
+  ui.preview = hoverPreview();
   const view = buildView(state, ui, time);
   drawGame(ctx, view, time);
   if (!staticShot) requestAnimationFrame(frame);

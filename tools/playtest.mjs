@@ -1,6 +1,7 @@
 // Headless balance check: plays FIREBREAK CREW with a simple bot over many
 // seeds and prints how often the crew contains the front or saves the ridge.
 import { createGame, endCrewPhase, tryAction, tryMove, score, burnedCount, frontSize, cabinsSaved } from '../game/src/sim.js';
+import { auditLedger } from '../game/src/ledger.js';
 import { distance, key } from '../game/src/grid.js';
 import { CREW } from '../game/src/config.js';
 import { moveRange } from '../game/src/abilities.js';
@@ -45,11 +46,21 @@ function botTurn(state) {
   endCrewPhase(state);
 }
 
+const SEEDS = 120;
 const stats = {};
-for (let seed = 1; seed <= 60; seed++) {
+let proved = 0;
+const unproved = [];
+for (let seed = 1; seed <= SEEDS; seed++) {
   const state = createGame(seed);
   let guard = 0;
-  while (!state.outcome && guard++ < 40) botTurn(state);
+  let exact = true;
+  while (!state.outcome && guard++ < 40) {
+    botTurn(state);
+    if (!auditLedger(state).ok) { exact = false; break; }
+  }
+  if (!state.outcome && !auditLedger(state).ok) exact = false;
+  if (exact) proved += 1;
+  else unproved.push(seed);
   const out = state.outcome ?? 'running';
   stats[out] = (stats[out] ?? 0) + 1;
   if (seed <= 8) {
@@ -57,3 +68,4 @@ for (let seed = 1; seed <= 60; seed++) {
   }
 }
 console.log(stats);
+console.log(`ledger proved ${proved}/${SEEDS}${unproved.length ? ` (unproved: ${unproved.join(', ')})` : ''}`);

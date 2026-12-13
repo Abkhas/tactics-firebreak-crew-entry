@@ -10,6 +10,7 @@ export function ignitionChance(state, from, to) {
   const t = TERRAIN[target];
   if (t.fuel <= 0) return { chance: 0, reason: t.moisture > 0 ? 'wet' : 'bare' };
   if (state.wet.has(key(to.c, to.r))) return { chance: 0, reason: 'wet' };
+  if (state.cut.has(key(to.c, to.r))) return { chance: 0, reason: 'cut line' };
   const source = TERRAIN[state.terrain[key(from.c, from.r)]];
   const fuel = source.fuel;
   let chance = SPREAD.base + SPREAD.fuelBase + Math.min(fuel, 5) * SPREAD.fuelStep;
@@ -45,19 +46,21 @@ export function fireStep(state) {
       const k = key(n.c, n.r);
       if (state.burned.has(k) || state.burningSet.has(k) || fresh.some((f) => key(f.c, f.r) === k)) continue;
       const { chance, pct, reason } = ignitionChance(state, src, n);
+      const from = { c: src.c, r: src.r };
       if (chance === 0) {
         if (!seen.has(k)) {
           seen.add(k);
-          attempts.push({ c: n.c, r: n.r, outcome: 'blocked', pct: 0, reason });
+          attempts.push({ from, c: n.c, r: n.r, outcome: 'blocked', pct: 0, reason });
         }
         continue;
       }
       const roll = state.rng();
       if (roll < chance) {
         fresh.push(n);
-        attempts.push({ c: n.c, r: n.r, outcome: 'spread', pct, reason });
+        state.ignited += 1;
+        attempts.push({ from, c: n.c, r: n.r, outcome: 'spread', pct, reason });
       } else {
-        attempts.push({ c: n.c, r: n.r, outcome: 'held', pct, reason });
+        attempts.push({ from, c: n.c, r: n.r, outcome: 'held', pct, reason });
       }
     }
   }
