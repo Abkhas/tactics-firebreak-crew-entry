@@ -36,8 +36,10 @@ function resize() {
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   canvas.width = BOARD.width * dpr;
   canvas.height = BOARD.height * dpr;
-  canvas.style.width = `${BOARD.width}px`;
-  canvas.style.height = `${BOARD.height}px`;
+  // The board never outgrows the window: a laptop viewport is shorter than 800px.
+  const fit = Math.min(1, window.innerWidth / BOARD.width, window.innerHeight / BOARD.height);
+  canvas.style.width = `${BOARD.width * fit}px`;
+  canvas.style.height = `${BOARD.height * fit}px`;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
 resize();
